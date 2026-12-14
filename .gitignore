@@ -41,6 +41,7 @@ volumes/**
 
 # Re-include Caddyfile
 !volumes/stremio-remote-files-proxy/Caddyfile
+# (volumes/stremio-remote-files-proxy/local/*.caddy stay ignored: deployment-specific)
 
 # ------------------------------------------------------------
 # Logs

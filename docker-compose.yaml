@@ -25,6 +25,9 @@ services:
       - ./volumes/stremio-remote-files-proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./volumes/stremio-remote-files-proxy/certs:/certs:ro
 
+      # Optional deployment-specific Caddy settings (*.caddy, not committed)
+      - ./volumes/stremio-remote-files-proxy/local:/etc/caddy/local:ro
+
 
   # ------------------------------------------------------------
   # Stremio Remote Files API / Addon (FastAPI)
