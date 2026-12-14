@@ -1,4 +1,4 @@
-FROM alpine:3.20
+FROM alpine:3.23
 
 # Install cron + curl
 RUN apk add --no-cache curl busybox-suid

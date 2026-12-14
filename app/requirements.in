@@ -1,0 +1,7 @@
+# Edit THIS file (top-level packages). requirements.txt is generated from it:
+#   uv pip compile app/requirements.in -o app/requirements.txt            (same versions)
+#   uv pip compile --upgrade app/requirements.in -o app/requirements.txt  (upgrade all)
+fastapi
+uvicorn
+requests
+jinja2
