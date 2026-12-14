@@ -3,7 +3,7 @@
 Self-hosted Stremio addon that indexes a **remote movie and series library** and serves streams over:
 
 - Internal trusted networks (LAN/VPN)
-- External untrusted networks with token-based protection for catalogs, streams, and media delivery (via reverse proxy)
+- External untrusted networks with token-based protection for catalogs and streams (via reverse proxy)
 
 Stremio includes a “Local Files” addon for playing files stored on a PC.  
 However, platforms like **Fire TV sticks, Android TV, and other embedded devices** have no local storage and no way to access local files.
@@ -47,11 +47,18 @@ There are **three services**:
 
 ### 2) `stremio-remote-files-proxy` (Caddy)
 
-- Reverse proxies API and admin routes to the API container
-- Serves the **actual media bytes** directly from disk
-- Enforces token validation for **external media requests** at the proxy layer
-- Trusted internal networks (LAN/VPN) bypass token checks
-- Token validation is delegated to the FastAPI `/auth` endpoint
+- Two doors:
+  - **Outside door** — `:443` (host port `11443`, the one you port-forward): only `/external*` (token-checked
+    in FastAPI) and the media files; `/admin*` and `/internal*` answer `404`
+  - **Inside door** — `:80` (host port `11080`, LAN/VPN only, **never port-forward it**): admin UI,
+    `/internal*`, `/configure*` and media, for clients in `TRUSTED_NETWORKS`
+- Serves the **actual media bytes** directly from disk (discovery and stream resolution are token-protected,
+  not the bytes; media paths are only handed out by the token-checked endpoints)
+- No IP-based trust on the outside door: behind Docker's port publishing every request arrives from the
+  Docker gateway (`172.x.0.1`), so an IP allow-list there would let the whole internet in
+- Optional deployment-specific settings (for example an access log to your monitoring): put `*.caddy`
+  files in `volumes/stremio-remote-files-proxy/local/` — they are loaded into the outside door and
+  are not committed
 
 ### 3) `stremio-remote-files-scanner` (Sidecar)
 
@@ -140,7 +147,7 @@ Create `.env` from `.env.sample`.
 STREAM_TOKENS=change-me
 ADMIN_SCAN_TOKEN=change-me
 TMDB_API_KEY=change-me
-MEDIA_BASE_URL_INTERNAL=https://internal.host.name:11443
+MEDIA_BASE_URL_INTERNAL=http://internal.ip.address:11080
 MEDIA_BASE_URL_EXTERNAL=https://external.host.name:11443
 TRUSTED_NETWORKS=192.168.0.0/16 10.0.0.0/8 172.16.0.0/12
 STREAM_PROVIDER_NAME_INTERNAL=Remote Files (Internal)
@@ -161,8 +168,8 @@ A mismatch will cause Stremio to hide streams or fail playback silently.
 | `ADMIN_SCAN_TOKEN` | Yes | Token required for admin scan and rebuild endpoints |
 | `TMDB_API_KEY` | Yes | Used for metadata lookups (IMDb ID, posters, genres) |
 | `MEDIA_BASE_URL_INTERNAL` | Yes | Base IP/URL used for Internal (LAN/VPN) streams |
-| `MEDIA_BASE_URL_EXTERNAL` | Yes | Base IP/URL used for external streams over the internet (enforces token protection)|
-| `TRUSTED_NETWORKS` | Yes | **Space-separated** CIDR ranges treated as trusted internal networks (LAN/VPN)|
+| `MEDIA_BASE_URL_EXTERNAL` | Yes | Base IP/URL used for external streams over the internet (the outside door, 11443)|
+| `TRUSTED_NETWORKS` | Yes | **Space-separated** CIDR ranges allowed on the inside door (11080). Behind Docker every client appears as the Docker gateway, so this does **not** protect a port-forwarded 11080 — never forward it |
 | `STREAM_PROVIDER_NAME_INTERNAL` | No | Display name shown in Stremio for internal (LAN/VPN) streams (default: `Remote Files (Internal)`) |
 | `STREAM_PROVIDER_NAME_EXTERNAL` | No | Display name shown in Stremio for external streams (default: `Remote Files (External)`) |
 | `SCAN_CRON` | Yes | Cron expression controlling automatic library scans |
@@ -174,7 +181,7 @@ A mismatch will cause Stremio to hide streams or fail playback silently.
 Two separate token types are used:
 
 - **Stream tokens**
-  - Used by external Stremio stream resolver endpoints and direct external media requests
+  - Used by the external catalog and stream resolver endpoints
   - Invalid tokens return an empty stream list (no errors)
 
 - **Admin token**
@@ -190,7 +197,9 @@ Tokens are **not required**, including for external access, for:
 Tokens **are required** for external access to:
 - Catalog endpoints
 - Stream resolver endpoints
-- Media Requests
+
+Media files are served without a token (the stream URLs carry none); their paths are only handed out by
+the token-checked stream endpoints.
 
 ---
 
@@ -278,7 +287,7 @@ If you have working internal DNS and valid certificates, HTTPS-only internal acc
 ### 6) Configure addon for Stremio
 
 Open in a browser:
-- Internal: https://<internal.host.name>:11443/internal/configure — Configure the addon for internal (LAN/VPN) access
+- Internal: http://<internal.ip.address>:11080/internal/configure — Configure the addon for internal (LAN/VPN) access
 - External: https://<external.host.name>:11443/external/configure — Configure the addon for external access with token authentication
 
 A configuration web page will be displayed.  
@@ -340,9 +349,8 @@ On API startup:
 
 ### Manual scan (Admin UI)
 
-Admin page:
-- `https://<internal.host.name>:11443/admin`
-- `https://<external.host.name>:11443/admin`
+Admin page (inside door only — `/admin` answers `404` on the outside door):
+- `http://<internal.ip.address>:11080/admin`
 
 Admin actions (token required):
 - Scan Library - `POST /admin/scan`
@@ -379,31 +387,21 @@ or any trusted LAN/VPN client.
 
 #### Internal
 ```bash
-curl -X POST https://internal.host.name:11443/admin/scan \
+curl -X POST http://internal.ip.address:11080/admin/scan \
   -H "Authorization: Bearer ADMIN_SCAN_TOKEN"
 ```
 
-#### External
-```bash
-curl -k -X POST https://external.host.name:11443/admin/scan \
-  -H "Authorization: Bearer ADMIN_SCAN_TOKEN"
-```
+(There is no external variant: `/admin` is closed on the outside door.)
 
 #### Full rebuild (Internal)
 ```bash
-curl -X POST https://internal.host.name:11443/admin/scan/rebuild \
-  -H "Authorization: Bearer ADMIN_SCAN_TOKEN"
-```
-
-#### Full rebuild (External)
-```bash
-curl -k -X POST https://external.host.name:11443/admin/scan/rebuild \
+curl -X POST http://internal.ip.address:11080/admin/scan/rebuild \
   -H "Authorization: Bearer ADMIN_SCAN_TOKEN"
 ```
 
 #### Notes
 
-- Intended for trusted internal (LAN/VPN) or secured HTTPS access over the internet
+- Intended for trusted internal (LAN/VPN) access only (the inside door, 11080)
 - Requires a valid admin token
 - Uses the same code path as the Admin UI
 - Does not require Docker access
@@ -459,32 +457,30 @@ Unauthorized external stream requests return an **empty stream list**, matching 
 
 ## Proxy behavior and tests
 
-### Internal
+### Internal (inside door, 11080 — LAN/VPN only)
 
-- Proxies API and admin routes without token checks
-- Terminates TLS
+- Proxies the admin UI, `/internal*` and `/configure*` without token checks, for clients in `TRUSTED_NETWORKS`
+- Plain HTTP (no TLS)
 - Serves media bytes without token checks
+- Never port-forward 11080 (behind Docker every client appears as the Docker gateway)
 
 Test:
 ```bash
-curl -I https://internal.host.name:11443/movies/Night%20of%20the%20Living%20Dead%20(1968).mp4
+curl -I "http://internal.ip.address:11080/movies/Night%20of%20the%20Living%20Dead%20(1968).mp4"
 ```
 
-### External
+### External (outside door, 11443)
 
-- Proxies API and admin routes with token checks
 - Terminates TLS
-- Catalog and stream discovery are protected at the API layer using token authentication
-- Media byte delivery is protected by the reverse proxy for external access using token authentication
-- External media requests are authenticated via FastAPI `/auth`
-- This ensures reliable playback while preventing unauthenticated external access
-
+- Proxies only `/external*`; catalog and stream discovery are protected at the API layer using token authentication
+- `/admin*` and `/internal*` answer `404`
+- Serves media bytes directly (no token in stream URLs; paths are only handed out by the token-checked endpoints)
 
 Tests:
 ```bash
-curl -k -I \
-  -H "Authorization: Bearer DUMMY_TOKEN" \
-  "https://external.host.name:11443/movies/Night%20of%20the%20Living%20Dead%20(1968).mp4"
+curl -I "https://external.host.name:11443/movies/Night%20of%20the%20Living%20Dead%20(1968).mp4"   # 200
+curl -I "https://external.host.name:11443/admin"                                                   # 404
+curl -I "https://external.host.name:11443/internal/manifest.json"                                 # 404
 ```
 
 ---
@@ -645,7 +641,7 @@ target-version = "py312"
 
 ## Security notes
 
-- Admin and configure pages are intentionally public
+- The admin page and `/internal/configure` are reachable only on the inside door (11080); `/external/configure` is public
 - The configure page itself does not grant access to media
 - Admin API actions (`/admin/scan`, `/admin/scan/rebuild`) require a Bearer token
 - Manifests are intentionally unauthenticated
@@ -653,8 +649,9 @@ target-version = "py312"
 - All external access is served over HTTPS
 - Token authentication at the API layer is enforced only for external catalog and stream resolver endpoints
 - Stream tokens and admin tokens are intentionally separate to reduce blast radius
-- Trusted internal networks bypass token checks
-- External media requests are authenticated via the FastAPI `/auth` endpoint
+- Trusted internal networks (inside door, 11080) bypass token checks — never port-forward 11080: behind Docker every client appears as the Docker gateway, so `TRUSTED_NETWORKS` cannot tell LAN from internet there
+- The outside door (11443) trusts no IP address; `/admin*` and `/internal*` answer `404` there
+- Media files are served without a token on both doors; their paths are only handed out by the token-checked endpoints
 - Stream discovery and resolution are still token-protected at the API layer
 - External stream and catalog endpoints return empty results (not errors) when tokens are invalid, matching Stremio addon expectations.
 

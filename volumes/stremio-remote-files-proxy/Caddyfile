@@ -3,7 +3,7 @@
     # This deployment is HTTPS-only
     auto_https disable_redirects
 
-    # Global logging configuration
+    # Global logging configuration (Caddy's own messages: startup, errors)
     log {
         output stdout
         format console
@@ -11,79 +11,65 @@
     }
 }
 
+# ================================================================
+# :443 (host port 11443) — the OUTSIDE door (the one you port-forward).
+# Nothing here trusts an IP address: behind Docker's port publishing
+# every request arrives from the Docker gateway (172.x.0.1), so an
+# IP allow-list would treat the whole internet as "internal".
+# LAN / VPN clients use the INSIDE door (:80, host port 11080).
+# ================================================================
 :443 {
     # Static TLS certificates mounted from the container volume
     tls /certs/fullchain.pem /certs/privkey.pem
 
-    # ------------------------------------------------------------
-    # API, UI, and Manifest Routes
-    # These endpoints are always proxied to the FastAPI backend.
-    # Authentication and authorization are handled by the application.
-    # ------------------------------------------------------------
+    # Optional deployment-specific settings (e.g. an access log sent to
+    # your monitoring): every *.caddy file in
+    # volumes/stremio-remote-files-proxy/local/ is loaded here.
+    # Those files are not committed (see .gitignore); an empty folder is fine.
+    import /etc/caddy/local/*.caddy
 
+    # ------------------------------------------------------------
+    # Admin + internal addon endpoints are LAN-only (use 11080).
+    # Closed here for everyone; 404 = looks like nothing is there.
+    # ------------------------------------------------------------
     handle /admin* {
-        # Admin UI and management endpoints
-        reverse_proxy stremio-remote-files-api:7000
+        respond 404
     }
 
     handle /internal* {
-        # Internal Stremio addon endpoints
-        # (catalogs, streams, manifests)
-        reverse_proxy stremio-remote-files-api:7000
+        respond 404
     }
 
+    # ------------------------------------------------------------
+    # External Stremio addon endpoints
+    # Token validation for catalogs and streams happens in FastAPI
+    # ------------------------------------------------------------
     handle /external* {
-        # External Stremio addon endpoints
-        # Token validation for streams and catalogs happens in FastAPI
         reverse_proxy stremio-remote-files-api:7000
     }
 
     # ------------------------------------------------------------
-    # Combined Media Protection Logic
-    # Applies to both movies and series media files.
+    # Media files — served directly: discovery and resolution
+    # (catalogs, streams) are token-protected, not the bytes. The
+    # file paths are only handed out by the token-checked /external
+    # endpoints.
     # ------------------------------------------------------------
-
     @media_paths {
-        # Public URL paths for static media files
         path /movies/* /series/*
     }
 
     handle @media_paths {
-        # Matcher for trusted internal networks (from .env)
-        @internal {
-            remote_ip {$TRUSTED_NETWORKS}
-        }
-
-        # --------------------------------------------------------
-        # Internal (LAN / VPN) access
-        # No token required; files are served directly.
-        # --------------------------------------------------------
-        handle @internal {
-            root * /media
-            file_server
-        }
-
-        # --------------------------------------------------------
-        # External access
-        # Requests are forwarded to FastAPI /auth for token validation.
-        # Media is served only if /auth returns a successful response.
-        # --------------------------------------------------------
-        handle {
-            forward_auth stremio-remote-files-api:7000 {
-                uri /auth
-                # Forward the original requested URL so FastAPI
-                # knows exactly which media file is being accessed
-                header_up Authorization {http.request.header.Authorization}
-                copy_headers X-Original-URL
-            }
-
-            # Serve media files after successful authentication
-            root * /media
-            file_server
-        }
+        root * /media
+        file_server
     }
 }
 
+# ================================================================
+# :80 (host port 11080) — the INSIDE door (LAN / VPN only).
+# NEVER port-forward 11080: behind Docker's port publishing the
+# TRUSTED_NETWORKS check below sees the Docker gateway (172.x.0.1),
+# not the real client, so it does not keep the internet out.
+# ================================================================
 :80 {
 
     # Only allow LAN / VPN clients
