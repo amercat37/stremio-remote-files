@@ -4,6 +4,10 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+- Admin and configure pages returned HTTP 500 with Starlette 1.x: `TemplateResponse` now takes the
+  request first (`TemplateResponse(request, name)`)
+
 ### Changed
 - Scanner sidecar base image: Alpine 3.20 (end of life) → 3.23
 - Python dependencies pinned to exact versions in `app/requirements.txt` (generated from the new

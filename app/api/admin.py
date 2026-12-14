@@ -27,10 +27,7 @@ templates = Jinja2Templates(directory="api/templates")
 # All privileged actions are protected by token checks on POST routes.
 @router.get("/admin", response_class=HTMLResponse)
 def admin_page(request: Request):
-    return templates.TemplateResponse(
-        "admin.html",
-        {"request": request}
-    )
+    return templates.TemplateResponse(request, "admin.html")
 
 
 @router.post("/admin/scan")
@@ -78,8 +75,5 @@ def admin_scan_rebuild(request: Request):
 @router.get("/internal/configure", response_class=HTMLResponse)
 @router.get("/external/configure", response_class=HTMLResponse)
 def configure_page(request: Request):
-    return templates.TemplateResponse(
-        "configure.html",
-        {"request": request}
-    )
+    return templates.TemplateResponse(request, "configure.html")
     
