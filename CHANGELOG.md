@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented here.
 
+## [Unreleased]
+
+### Changed
+- Scanner sidecar base image: Alpine 3.20 (end of life) → 3.23
+- Python dependencies pinned to exact versions in `app/requirements.txt` (generated from the new
+  `app/requirements.in`), so builds are reproducible and can be checked for known vulnerabilities
+
 ## [1.3.0] - 2026-01-06
 
 ### Added
