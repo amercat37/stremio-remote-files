@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented here.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-14
 
 ### Security
 - Outside door (`:443`, host port 11443) no longer trusts IP addresses: behind Docker's port publishing every
@@ -17,15 +17,13 @@ All notable changes to this project will be documented here.
   token — stream URLs carry none)
 - Optional deployment-specific Caddy settings: `*.caddy` files in `volumes/stremio-remote-files-proxy/local/`
   (not committed) are loaded into the outside door, e.g. an access log to your monitoring
+- Scanner sidecar base image: Alpine 3.20 (end of life) → 3.23
+- Python dependencies pinned to exact versions in `app/requirements.txt` (generated from the new
+  `app/requirements.in`), so builds are reproducible and can be checked for known vulnerabilities
 
 ### Fixed
 - Admin and configure pages returned HTTP 500 with Starlette 1.x: `TemplateResponse` now takes the
   request first (`TemplateResponse(request, name)`)
-
-### Changed
-- Scanner sidecar base image: Alpine 3.20 (end of life) → 3.23
-- Python dependencies pinned to exact versions in `app/requirements.txt` (generated from the new
-  `app/requirements.in`), so builds are reproducible and can be checked for known vulnerabilities
 
 ## [1.3.0] - 2026-01-06
 
